@@ -1,4 +1,4 @@
-
+import os
 import html
 
 from PySide6.QtWidgets import (
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from PySide6.QtCore import Signal, Qt
-from PySide6.QtGui import QMovie, QFont
+from PySide6.QtGui import QMovie, QFont, QPixmap
 
 
 class ClankerGUI(QMainWindow):
@@ -47,9 +47,31 @@ class ClankerGUI(QMainWindow):
         self.gif_label = QLabel()
         self.gif_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.movie = QMovie("chatbot/frog-spin.gif")
-        self.gif_label.setMovie(self.movie)
-        self.movie.start()
+
+        # Image directory
+        self.image_dir = "chatbot/images"
+        # Mood image paths
+        self.mood_images = {
+            "happy": os.path.join(self.image_dir, "happy.png"),
+            "excited": os.path.join(self.image_dir, "excited.png"),
+            "sad": os.path.join(self.image_dir, "sad.png"),
+            "angry": os.path.join(self.image_dir, "angry.png"),
+            "confused": os.path.join(self.image_dir, "confused.png"),
+            "curious": os.path.join(self.image_dir, "curious.png"),
+            "embarrassed": os.path.join(self.image_dir, "embarrassed.png"),
+            "neutral": os.path.join(self.image_dir, "neutral.png")
+        }
+        # Thinking animation
+        self.thinking_gif = os.path.join(
+            self.image_dir,
+            "thinking.gif"
+        )
+        # Keep references to active image objects
+        self.movie = None
+        self.pixmap = None
+        # Start with the neutral mood
+        self.set_mood("neutral")
+
 
         main_layout.addWidget(self.gif_label)
 
@@ -177,6 +199,59 @@ class ClankerGUI(QMainWindow):
         scrollbar = self.chat_log.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
 
+    # Change mood image
+    def set_mood(self, mood):
+
+        # Stop any currently playing GIF
+        if self.movie is not None:
+            self.movie.stop()
+            self.movie = None
+        #self.gif_label.setMovie(None)
+        #self.gif_label.clear()
+        
+        # Find the appropriate image
+        image_path = self.mood_images.get(
+            mood,
+            self.mood_images["neutral"]
+        )
+
+        # Load PNG image
+        self.pixmap = QPixmap(image_path)
+
+        if self.pixmap.isNull():
+            print(f"Could not load mood image: {image_path}")
+            return
+
+        # Display image
+        self.gif_label.setMovie(None)
+        self.gif_label.setPixmap(
+            self.pixmap.scaled(
+                self.gif_label.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation
+            )
+        )
+
+    # Display thinking animation
+    def set_thinking(self):
+
+        # Stop any currently playing GIF
+        if self.movie is not None:
+            self.movie.stop()
+
+        # Load thinking GIF
+        self.movie = QMovie(self.thinking_gif)
+
+        if not self.movie.isValid():
+            print("Could not load thinking GIF.")
+            return
+
+        # Display and start animation
+        self.gif_label.setPixmap(QPixmap())
+        self.gif_label.setMovie(self.movie)
+        self.movie.start()
+
+
     # Clear displayed conversation
     def clear_chat(self):
         self.chat_log.clear()
@@ -198,5 +273,6 @@ class ClankerGUI(QMainWindow):
 
         if busy:
             self.status_label.setText("All those GBs of RAM are getting put to use...")
+            self.set_thinking()
         else:
             self.status_label.setText("")

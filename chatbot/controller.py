@@ -1,15 +1,17 @@
 
-from PySide6.QtCore import QThread, QTimer
+from PySide6.QtCore import QThread, QObject, QTimer, Qt, Slot
 
 from chatbot.memory import ChatMemory
 from chatbot.ai import ai_name, chain, summarizer_chain
 from chatbot.worker import AIWorker
 
 
-class ChatController:
+class ChatController(QObject):
 
     def __init__(self, window):
 
+        super().__init__()
+        
         # Reference to the GUI
         self.window = window
 
@@ -28,6 +30,10 @@ class ChatController:
         self.window.clear_requested.connect(self.clear)
         self.window.exit_requested.connect(self.exit_chat)
 
+
+    '''
+    AI Worker Management
+    '''
 
     # Start an AI worker in a background thread
     def start_worker(self, user_input, result_handler, history=None, summary=None):
@@ -61,8 +67,8 @@ class ChatController:
         # Connect signals
         self.active_thread.started.connect(self.active_worker.run)
 
-        self.active_worker.result_ready.connect(result_handler)
-        self.active_worker.error_occurred.connect(self.handle_error)
+        self.active_worker.result_ready.connect(result_handler, Qt.ConnectionType.QueuedConnection)
+        self.active_worker.error_occurred.connect(self.handle_error, Qt.ConnectionType.QueuedConnection)
 
         # Finish worker and thread
         self.active_worker.finished.connect(self.active_thread.quit)
@@ -75,42 +81,8 @@ class ChatController:
         # Start background thread
         self.active_thread.start()
 
-
-    # Handle successful AI response
-    def handle_response(self, response, updated_history, updated_summary):
-
-        # Update memory
-        self.memory.history = updated_history
-        self.memory.memory_summary = updated_summary
-        self.memory.message_count += 1
-
-        # Display AI response
-        self.window.append_message(ai_name, response, "assistant")
-
-
-    # Handle farewell response
-    def handle_farewell(self, response, _updated_history, _updated_summary):
-
-        self.window.append_message(ai_name, response, "assistant")
-
-
-    # Handle greeting response
-    def handle_greeting(self, response, _updated_history, _updated_summary):
-
-        self.window.append_message(ai_name, response, "assistant")
-
-
-    # Handle errors
-    def handle_error(self, error):
-
-        self.window.append_message(
-            ai_name,
-            f"Error: {error}",
-            "assistant"
-        )
-
-
     # Handle thread completion
+    @Slot()
     def worker_finished(self):
 
         if self.closing_after_farewell:
@@ -130,6 +102,59 @@ class ChatController:
         self.active_thread = None
         self.active_worker = None
 
+    '''
+    Response Handling
+    '''
+
+    # Handle successful AI response
+    @Slot(str, list, str, str)
+    def handle_response(self, response, updated_history, updated_summary, mood):
+
+        # Update memory
+        self.memory.history = updated_history
+        self.memory.memory_summary = updated_summary
+        self.memory.message_count += 1
+
+        # Update AI's mood 
+        self.window.set_mood(mood)
+
+        # Display AI response
+        self.window.append_message(ai_name, response, "assistant")
+
+
+    # Handle farewell response
+    @Slot(str, list, str, str)
+    def handle_farewell(self, response, _updated_history, _updated_summary, mood):
+
+        self.window.set_mood(mood)
+        self.window.append_message(ai_name, response, "assistant")
+
+
+    # Handle greeting response
+    @Slot(str, list, str, str)
+    def handle_greeting(self, response, _updated_history, _updated_summary, mood):
+
+        self.window.set_mood(mood)  
+        self.window.append_message(ai_name, response, "assistant")
+
+
+    # Handle errors
+    @Slot(str)
+    def handle_error(self, error):
+
+        # Restore neutral mood
+        self.window.set_mood("neutral")
+
+        # Display error
+        self.window.append_message(
+            ai_name,
+            f"Error: {error}",
+            "assistant"
+        )
+
+    '''
+    User Interaction
+    '''
 
     # Send message
     def send(self, user_input):

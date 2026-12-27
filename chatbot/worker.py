@@ -1,11 +1,11 @@
-
+import json
 from PySide6.QtCore import QObject, Signal, Slot
 
 
 class AIWorker(QObject):
 
     # Signals
-    result_ready = Signal(str, list, str)
+    result_ready = Signal(str, list, str, str) #response, updated_history, updated_summary, mood
     error_occurred = Signal(str)
     finished = Signal()
 
@@ -45,10 +45,43 @@ class AIWorker(QObject):
                 )
 
             # Generate AI response
-            response = self.chain.invoke({
+            raw_response = self.chain.invoke({
                 "context": context,
                 "question": self.user_input
             })
+
+            # Parse AI JSON response
+            try:
+                result = json.loads(raw_response)
+
+                mood = result.get("mood", "neutral")
+                response = result.get("response", "")
+
+                # Validate mood
+                valid_moods = {
+                    "happy",
+                    "excited",
+                    "sad",
+                    "angry",
+                    "confused",
+                    "curious",
+                    "embarrassed",
+                    "scared",
+                    "neutral"
+                }
+
+                if mood not in valid_moods:
+                    mood = "neutral"
+
+                # Validate response
+                if not isinstance(response, str) or not response.strip():
+                    response = "I seem to have lost my train of thought..."
+
+            except (json.JSONDecodeError, AttributeError, TypeError):
+                print("Warning: Invalid JSON response from AI.")
+
+                mood = "neutral"
+                response = raw_response
 
             # Update conversation history
             updated_history = self.history + [
@@ -84,19 +117,17 @@ class AIWorker(QObject):
 
                 except Exception as e:
                     print(f"Memory summarization failed: {e}")
-                    # Keep the original history if summarization fails.
 
-            # Send results back to GUI
+            # Send results back to controller
             self.result_ready.emit(
                 response,
                 updated_history,
-                updated_summary
+                updated_summary,
+                mood
             )
 
         except Exception as e:
-
             self.error_occurred.emit(str(e))
 
         finally:
-
             self.finished.emit()
