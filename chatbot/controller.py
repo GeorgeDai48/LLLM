@@ -1,9 +1,8 @@
-
 from PySide6.QtCore import QThread, QObject, QTimer, Qt, Slot
-
 from chatbot.memory import ChatMemory
 from chatbot.ai import ai_name, chain, summarizer_chain
 from chatbot.worker import AIWorker
+from chatbot.web_search import WebSearch
 
 
 class ChatController(QObject):
@@ -25,18 +24,22 @@ class ChatController(QObject):
         # Exit state
         self.closing_after_farewell = False
 
+        #web search
+        self.web_search_enabled = False
+        self.web_search = WebSearch()
+
         # Connect GUI signals
         self.window.message_submitted.connect(self.send)
         self.window.clear_requested.connect(self.clear)
         self.window.exit_requested.connect(self.exit_chat)
-
+        self.window.web_search_toggled.connect(self.set_web_search_enabled)
 
     '''
     AI Worker Management
     '''
 
     # Start an AI worker in a background thread
-    def start_worker(self, user_input, result_handler, history=None, summary=None):
+    def start_worker(self, user_input, result_handler, history=None, summary=None, search_query=None):
 
         # Prevent multiple simultaneous workers
         if self.active_thread is not None:
@@ -58,7 +61,9 @@ class ChatController(QObject):
             list(history),
             summary,
             chain,
-            summarizer_chain
+            summarizer_chain,
+            web_search=self.web_search,
+            search_query=search_query
         )
 
         # Move worker into background thread
@@ -158,21 +163,47 @@ class ChatController(QObject):
 
     # Send message
     def send(self, user_input):
-
         if self.active_thread is not None:
+            return
+        user_input = user_input.strip()
+        if not user_input:
             return
 
         # Display user message
         self.window.append_message("You", user_input, "user")
-
-        # Show thinking status
         self.window.set_busy(True)
 
-        self.start_worker(
-            user_input,
-            self.handle_response
-        )
+        # Check whether web searching is enabled
+        if self.web_search_enabled:
+            self.start_worker(
+                user_input,
+                self.handle_response,
+                search_query=user_input
+            )
+        else:
+            self.start_worker(
+                user_input,
+                self.handle_response
+            )
 
+    #Handle web search toggle
+    @Slot(bool)
+    def set_web_search_enabled(self, enabled):
+
+        self.web_search_enabled = enabled
+
+        if enabled:
+            self.window.append_message(
+                ai_name,
+                "Web searching enabled.",
+                "assistant"
+            )
+        else:
+            self.window.append_message(
+                ai_name,
+                "Web searching disabled.",
+                "assistant"
+            )
 
     # Clear memory and generate a new greeting
     def clear(self):
